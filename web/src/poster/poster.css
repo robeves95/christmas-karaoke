@@ -1,0 +1,19 @@
+body { background: #DDD3C4; }
+.bar { position: sticky; top: 0; z-index: 2; background: var(--ink); color: #fff; padding: 14px 20px; display: flex; gap: 20px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.bar p { margin: 0; }
+.bar button { border: 3px solid #fff; background: var(--pink); color: var(--ink); font-weight: 800; font-size: 18px; padding: 8px 22px; cursor: pointer; }
+.sheet { width: 210mm; height: 297mm; margin: 24px auto; background: var(--berry); color: #fff; overflow: hidden; position: relative; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.poster { padding: 16mm; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; background: repeating-conic-gradient(from 0deg at 50% 45%, #C8102E 0 10deg, #B30E29 10deg 20deg); }
+.poster .logo { width: 160mm; }
+.poster .frame { background: #fff; color: var(--ink); border: 2mm solid var(--ink); box-shadow: 4mm 4mm 0 var(--ink); width: 110mm; }
+.frame b { display: block; background: var(--ink); color: var(--gold); font: 700 9mm var(--mono); text-transform: uppercase; padding: 3mm; }
+.frame span { display: block; font: 700 4.4mm var(--mono); padding-bottom: 4mm; }
+.poster ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 6mm; }
+.poster li { background: var(--gold); color: var(--ink); border: 1.4mm solid var(--ink); padding: 4mm; width: 54mm; font-size: 6.4mm; font-weight: 800; line-height: 1.05; letter-spacing: -.3mm; }
+.poster li b { display: block; font: 700 11mm var(--mono); }
+.cards { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); background: #fff; }
+.card { border: .3mm dashed #999; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 5mm; }
+.card .logo { width: 62mm; } .card .qr { width: 46mm; }
+.card strong { font-size: 6mm; letter-spacing: -.2mm; } .card span { font: 700 3.1mm var(--mono); }
+@page { size: A4; margin: 0; }
+@media print { .bar { display: none; } body { background: none; } .sheet { margin: 0; break-after: page; } .sheet:last-child { break-after: auto; } }
