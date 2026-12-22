@@ -46,8 +46,9 @@ Good to know:
 - **Fair turns** (Settings) puts first-timers ahead of people who have already sung. Move anyone by hand.
 - **Videos that won't play:** some owners block their videos on other sites. The TV notices, swaps in the next best
   match and never offers that one again.
-- **YouTube searches:** Google allows about 100 a day, starting again at 8am UK time. Each different song uses one and the
-  results are remembered. The last 25 are kept back for the host, and pasting a link always works.
+- **YouTube searches:** Google allows about 100 a day, starting again at 8am UK time. Only songs missing from the
+  library use one, repeats are free, and the app leaves the last 25 for the host. Guests searching for a song on their
+  phones never use any. If they run out, the library still works and links can be pasted.
 - **Phones** can cheer during a song; the emojis float up the TV. A phone can have two songs waiting (change it in Settings).
 - **More than one screen** is fine: one plays the video, the others show who is on.
 - **Undo** steps back one move, including a song ended by accident: it carries on from where it was.
