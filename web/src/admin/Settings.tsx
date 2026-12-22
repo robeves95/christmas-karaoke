@@ -62,7 +62,7 @@ export function Settings({ ov, refresh }: { ov: Overview; refresh: () => Promise
 
       <section className="panel">
         <h3>Start a new night</h3>
-        <p className="help">Deletes every singer, song and result. Settings and the YouTube key are kept. Use it after a rehearsal.</p>
+        <p className="help">Deletes every singer, song and result. Settings, keys and the announcer's lines are kept. Use it after a rehearsal.</p>
         <button className="btn btn-danger" disabled={busy} onClick={() => {
           const v = prompt('This deletes the whole queue and everything sung. Type RESET to go ahead.');
           if (v !== null) void run('POST', '/admin/reset', { confirm: v.trim().toUpperCase() }, 'Ready for a new night');

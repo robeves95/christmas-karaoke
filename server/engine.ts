@@ -1,13 +1,14 @@
 // The rules of the night: who is in the queue, in what order, and what happens next.
-import type { Config, Entry, Kind, Meta, PublicEntry, PublicState, Song, Video } from '../shared/types.ts';
+import type { Announcement, Announcer, Config, Entry, Kind, Meta, PublicEntry, PublicState, Song, Video } from '../shared/types.ts';
 import { plain } from '../shared/songbook.ts';
+import { emptyAnnouncer } from './lines.ts';
 
 export class RuleError extends Error {
   status: number;
   constructor(message: string, status = 409) { super(message); this.status = status; }
 }
 
-export interface Secrets { youtubeKey: string | null }
+export interface Secrets { youtubeKey: string | null; elevenKey: string | null }
 
 export interface DB {
   config: Config;
@@ -16,6 +17,7 @@ export interface DB {
   secrets: Secrets;
   /** Videos YouTube would not play inside the app. Never offered again. */
   blocked: string[];
+  announcer: Announcer;
 }
 
 export function emptyMeta(): Meta {
@@ -26,8 +28,9 @@ export function emptyDB(): DB {
     config: { title: 'Christmas Karaoke', maxWaiting: 2, fairOrder: true, applauseSec: 12, autoNext: true, fullVideo: false, publicUrl: '' },
     meta: emptyMeta(),
     entries: [],
-    secrets: { youtubeKey: null },
+    secrets: { youtubeKey: null, elevenKey: null },
     blocked: [],
+    announcer: emptyAnnouncer(),
   };
 }
 
@@ -197,7 +200,7 @@ export function finale(db: DB, now: number): Entry[] {
 
 export const lengthOf = (v: Video | null) => v?.seconds ?? TYPICAL_SONG;
 
-export function publicState(db: DB, now: number, joinUrl: string, playedSec: number): PublicState {
+export function publicState(db: DB, now: number, joinUrl: string, playedSec: number, announce: Announcement | null = null): PublicState {
   const c = current(db);
   const { phase } = db.meta;
   let wait = 0;
@@ -222,6 +225,7 @@ export function publicState(db: DB, now: number, joinUrl: string, playedSec: num
     sung: db.entries.filter((e) => e.status === 'done').sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
       .map((e) => ({ id: e.id, singers: e.singers, song: e.song, cheers: e.cheers })),
     applauseSec: db.config.applauseSec,
+    announce,
     player: { fullVideo: db.config.fullVideo, paused: db.meta.paused, seek: db.meta.seek, volume: db.meta.volume, resumeAt: Math.max(0, playedSec) },
   };
 }

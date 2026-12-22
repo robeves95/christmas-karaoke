@@ -41,6 +41,7 @@ export function Live({ ov, refresh, goSettings }: { ov: Overview; refresh: () =>
   if (!ov.youtube.hasKey) warnings.push({ text: 'YouTube search is not set up, so you will need to paste links.', label: 'Add the key', act: goSettings });
   else if (ov.youtube.error) warnings.push({ text: ov.youtube.error });
   if (!ov.tv.connected) warnings.push({ text: 'No TV is connected. Open the TV page on the big screen and click it once.', label: 'Open TV', act: () => window.open('/display', '_blank') });
+  if (ov.announcer.error) warnings.push({ text: `The announcer cannot record names: ${ov.announcer.error}` });
   const missing = queue.filter((e) => !e.matching && (!e.video || e.blocked)).length;
   if (missing) warnings.push({ text: `${missing} song${missing === 1 ? ' needs' : 's need'} a video choosing.` });
 
@@ -75,6 +76,7 @@ export function Live({ ov, refresh, goSettings }: { ov: Overview; refresh: () =>
         )}
 
         <div className="control-extra">
+          {(phase === 'upnext' || phase === 'applause') && ov.announcer.on && <button className="btn" disabled={busy} onClick={() => go('announce')}>📢 Announce again</button>}
           {phase === 'upnext' && <button className="btn" disabled={busy} onClick={() => go('lobby')}>Not yet, back to the QR code</button>}
           {phase === 'upnext' && <button className="btn" disabled={busy} onClick={() => { if (confirm('Skip them and take their song out of the queue?')) void go('skip'); }}>No show, skip</button>}
           {(phase === 'applause' || phase === 'finale') && <button className="btn" disabled={busy} onClick={() => go('lobby')}>Show the QR code</button>}

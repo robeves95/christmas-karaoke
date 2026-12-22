@@ -58,3 +58,56 @@ export function playApplause(sec = 6) {
   src.connect(f).connect(g).connect(c.destination);
   src.start();
 }
+
+/** Clips joined end to end with the silence trimmed off and the loudness evened out, so a name recorded tonight
+ *  follows on from a line recorded last week. `wait` leaves room for the fanfare. */
+export function sayClips(parts: { url: string; gap: number }[], wait: number): { stop(): void; done: Promise<'said' | 'failed' | 'stopped'> } {
+  const c = audio();
+  const playing: AudioBufferSourceNode[] = [];
+  let stopped = false;
+  let finish: (v: 'said' | 'failed' | 'stopped') => void = () => undefined;
+  const done = new Promise<'said' | 'failed' | 'stopped'>((r) => { finish = r; });
+  const run = async () => {
+    if (!c) return finish('failed');
+    const start = c.currentTime + wait;
+    const clips = new Map<string, Promise<Clip>>();
+    for (const p of parts) if (!clips.has(p.url)) clips.set(p.url, loadClip(c, p.url));
+    const ready = await Promise.all(parts.map((p) => clips.get(p.url)!));
+    if (stopped) return;
+    const loud = c.createDynamicsCompressor();
+    loud.threshold.value = -14; loud.ratio.value = 6; loud.attack.value = 0.003; loud.release.value = 0.2;
+    loud.connect(c.destination);
+    let at = Math.max(start, c.currentTime + 0.05);
+    ready.forEach((clip, i) => {
+      const src = c.createBufferSource();
+      const g = c.createGain();
+      src.buffer = clip.buffer;
+      g.gain.value = clip.gain;
+      src.connect(g).connect(loud);
+      at += parts[i].gap;
+      src.start(at, clip.from, clip.length);
+      at += clip.length;
+      playing.push(src);
+    });
+    setTimeout(() => finish('said'), (at - c.currentTime) * 1000);
+  };
+  run().catch((e) => { console.error('announcer', e); finish('failed'); });
+  return { stop() { stopped = true; for (const s of playing) { try { s.stop(); } catch { /* not started */ } } finish('stopped'); }, done };
+}
+interface Clip { buffer: AudioBuffer; from: number; length: number; gain: number }
+async function loadClip(c: AudioContext, url: string): Promise<Clip> {
+  const get = async () => { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); };
+  const buffer = await c.decodeAudioData(await get().catch(get));
+  const d = buffer.getChannelData(0);
+  const QUIET = 0.012;
+  let a = 0;
+  let b = d.length - 1;
+  while (a < b && Math.abs(d[a]) < QUIET) a++;
+  while (b > a && Math.abs(d[b]) < QUIET) b--;
+  let sum = 0;
+  let n = 0;
+  for (let i = a; i <= b; i++) if (Math.abs(d[i]) >= QUIET) { sum += d[i] * d[i]; n++; }
+  const from = Math.max(0, a / buffer.sampleRate - 0.03);
+  const to = Math.min(buffer.duration, b / buffer.sampleRate + 0.08);
+  return { buffer, from, length: Math.max(0.05, to - from), gain: n ? Math.min(5, 0.24 / Math.sqrt(sum / n)) : 1 };
+}

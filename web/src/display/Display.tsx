@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { names, type NowSinging, type PublicState } from '../../../shared/types.ts';
 import { Art, Logo, QR, shortUrl, waitWords } from '../shared/Logo.tsx';
 import { useLiveState } from '../shared/live.ts';
-import { playApplause, playFanfare, playPop, unlockSound } from '../shared/sound.ts';
+import { playApplause, playFanfare, playPop, sayClips, unlockSound } from '../shared/sound.ts';
 import { Confetti } from './Confetti.tsx';
 import { Player } from './Player.tsx';
 import { Snow } from './Snow.tsx';
@@ -28,7 +28,7 @@ export function Display() {
   const [floats, setFloats] = useState<Float[]>([]);
   const [total, setTotal] = useState(0);
   const n = useRef(0);
-  const { state, online } = useLiveState({
+  const { state, online, offset } = useLiveState({
     tv: true,
     onCheer: ({ emojis, total: t }) => {
       setTotal(t);
@@ -43,6 +43,7 @@ export function Display() {
 
   // Sounds for the big moments (and a pop when somebody joins the queue between songs).
   const phase = state?.phase;
+  const cue = state?.announce ?? null;
   const count = (state?.queue.length ?? 0);
   const prev = useRef({ phase, count });
   useEffect(() => {
@@ -51,9 +52,27 @@ export function Display() {
     if (!started || !main || !was.phase) return;
     if (phase !== was.phase) {
       if (phase === 'upnext' || phase === 'finale') playFanfare();
-      if (phase === 'applause') playApplause();
+      if (phase === 'applause' && !cue) playApplause();
     } else if (count > was.count && (phase === 'lobby' || phase === 'upnext')) playPop();
   }, [phase, count, started, main]);
+
+  // The announcer. Only the main screen speaks, and a page that reloads does not repeat old news.
+  const [speaking, setSpeaking] = useState(false);
+  const said = useRef('');
+  useEffect(() => {
+    if (!cue || !started || !main || !state || cue.id === said.current) return;
+    said.current = cue.id;
+    const now = Date.now() + offset.current;
+    if (now - cue.at > 8000) return;
+    // Let the fanfare finish first.
+    const voice = sayClips(cue.parts, phase === 'upnext' ? Math.max(0.2, 1.6 - (now - state.phaseAt) / 1000) : 0.4);
+    setSpeaking(true);
+    void voice.done.then((end) => {
+      if (said.current === cue.id) setSpeaking(false);
+      if (end !== 'stopped' && phase === 'applause') playApplause();
+    });
+    return () => voice.stop();
+  }, [cue?.id, started, main]);
 
   const start = () => {
     unlockSound();
@@ -85,6 +104,7 @@ export function Display() {
             <p>Click or press OK to start the display</p>
           </div>
         )}
+        {speaking && <div className="speaking" aria-hidden><i /><i /><i /><i /></div>}
         {!online && <div className="offline" title="Reconnecting" />}
       </div>
     </div>

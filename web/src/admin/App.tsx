@@ -3,13 +3,14 @@ import type { Overview } from '../../../shared/types.ts';
 import { api, setUnauthorizedHandler, token } from '../shared/api.ts';
 import { useLiveState } from '../shared/live.ts';
 import { Logo } from '../shared/Logo.tsx';
+import { Announcer } from './Announcer.tsx';
 import { Live } from './Live.tsx';
 import { Settings } from './Settings.tsx';
 import { Sung } from './Sung.tsx';
 import { ToastHost, toast } from './toast.tsx';
 
-type Tab = 'live' | 'sung' | 'settings';
-const TABS: Record<Tab, string> = { live: 'Live', sung: 'Sung', settings: 'Settings' };
+type Tab = 'live' | 'sung' | 'announcer' | 'settings';
+const TABS: Record<Tab, string> = { live: 'Live', sung: 'Sung', announcer: 'Announcer', settings: 'Settings' };
 
 export function App() {
   const [authed, setAuthed] = useState(!!token.get());
@@ -80,6 +81,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         {!ov ? <div className="empty">Loading…</div>
           : tab === 'live' ? <Live ov={ov} refresh={refresh} goSettings={() => setTab('settings')} />
           : tab === 'sung' ? <Sung ov={ov} refresh={refresh} />
+          : tab === 'announcer' ? <Announcer queue={ov.state.queue.length} />
           : <Settings ov={ov} refresh={refresh} />}
       </main>
     </div>

@@ -1,7 +1,7 @@
 // Local development store: one JSON file.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Config, Entry, Meta } from '../../shared/types.ts';
+import type { Announcer, Config, Entry, Meta } from '../../shared/types.ts';
 import { emptyDB, type DB, type Secrets } from '../engine.ts';
 import type { SavedSearch, Store, Usage } from './types.ts';
 
@@ -12,14 +12,15 @@ export class FileStore implements Store {
   private db: Saved = empty();
   private file: string;
   private pending: Promise<void> = Promise.resolve();
+  private audio: string;
 
-  constructor(dir: string) { this.file = path.join(dir, 'karaoke.json'); }
+  constructor(dir: string) { this.file = path.join(dir, 'karaoke.json'); this.audio = path.join(dir, 'audio'); }
 
   async load(): Promise<DB> {
     const base = empty();
     try {
       const saved = JSON.parse(await readFile(this.file, 'utf8')) as Saved;
-      this.db = { ...base, ...saved, config: { ...base.config, ...saved.config }, meta: { ...base.meta, ...saved.meta } };
+      this.db = { ...base, ...saved, config: { ...base.config, ...saved.config }, meta: { ...base.meta, ...saved.meta }, secrets: { ...base.secrets, ...saved.secrets } };
     } catch { this.db = base; }
     // Hand out a deep copy: the server owns its in-memory DB, we keep our own for writing.
     const { searches: _s, usage: _u, ...db } = structuredClone(this.db);
@@ -40,6 +41,11 @@ export class FileStore implements Store {
   async saveConfig(c: Config) { this.db.config = structuredClone(c); await this.flush(); }
   async saveMeta(m: Meta) { this.db.meta = structuredClone(m); await this.flush(); }
   async saveSecrets(s: Secrets) { this.db.secrets = structuredClone(s); await this.flush(); }
+  async saveAnnouncer(a: Announcer) { this.db.announcer = structuredClone(a); await this.flush(); }
+  private clip(id: string) { return path.join(this.audio, `${path.basename(id)}.mp3`); }
+  async saveAudio(id: string, mp3: Buffer) { await mkdir(this.audio, { recursive: true }); await writeFile(this.clip(id), mp3); }
+  async getAudio(id: string) { return readFile(this.clip(id)).catch(() => null); }
+  async deleteAudio(id: string) { await rm(this.clip(id), { force: true }); }
   async saveBlocked(ids: string[]) { this.db.blocked = [...ids]; await this.flush(); }
   async saveEntries(entries: Entry[]) {
     for (const e of entries) {

@@ -71,6 +71,42 @@ export interface Meta {
   volume: number;
 }
 
+/** callup = before the singers' names; again = between the two readings; applause = after a song. */
+export type LineKind = 'callup' | 'again' | 'applause';
+export interface AnnouncerLine {
+  id: string;
+  kind: LineKind;
+  text: string;
+  /** The recording, and what it was made from (so an edited line is known to need a new one). */
+  audio: { id: string; seconds: number; text: string; voiceId: string; modelId: string } | null;
+}
+export interface Announcer {
+  enabled: boolean;
+  voiceId: string | null;
+  voiceName: string | null;
+  modelId: string;
+  callUpTwice: boolean;
+  applauseTwice: boolean;
+  lines: AnnouncerLine[];
+  /** Recorded singers' names, by what was said and in which voice. */
+  names: Record<string, { id: string; seconds: number }>;
+}
+/** Something for the TV to say: clips played one after another, each after a short gap (seconds). */
+export interface Announcement {
+  id: string;
+  at: number;
+  seconds: number;
+  parts: { url: string; gap: number }[];
+}
+export interface AnnouncerView extends Omit<Announcer, 'lines' | 'names'> {
+  hasKey: boolean;
+  models: { id: string; name: string }[];
+  error: string | null;
+  lines: { id: string; kind: LineKind; text: string; status: 'ready' | 'stale' | 'missing'; url: string | null }[];
+  /** For whoever is on soon. */
+  names: { ready: number; total: number };
+}
+
 export interface PublicEntry {
   id: string;
   kind: Kind;
@@ -99,6 +135,7 @@ export interface PublicState {
   queue: PublicEntry[];
   sung: { id: string; singers: string[]; song: Song; cheers: number }[];
   applauseSec: number;
+  announce: Announcement | null;
   player: {
     fullVideo: boolean; paused: boolean; seek: { n: number; to: number }; volume: number;
     /** Where the song had got to, so a TV page that reloads carries on from there. */
@@ -130,6 +167,7 @@ export interface Overview {
   entries: AdminEntry[];
   tv: TvStatus;
   youtube: { hasKey: boolean; searchesToday: number; searchLimit: number; error: string | null };
+  announcer: { on: boolean; error: string | null };
   canUndo: boolean;
   state: PublicState;
 }

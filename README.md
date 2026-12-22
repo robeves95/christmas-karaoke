@@ -21,7 +21,9 @@ an admin page and a phone page, kept in step live.
    (browsers only allow sound after a click). Do this on the night too.
 4. **Adverts:** videos play through YouTube's own player, so it may show adverts. If someone has YouTube
    Premium, signing in to YouTube in that same browser normally stops them.
-5. **Rehearse** with a few real songs, sound included, then **Settings → Start a new night** to clear them.
+5. **Announcer:** in **Admin → Announcer** paste an ElevenLabs API key, check the voice, press **Record all** and
+   listen through. Edit, delete or add lines as you like. Without this he simply stays quiet.
+6. **Rehearse** with a few real songs, sound included, then **Settings → Start a new night** to clear them.
 
 ## Running it
 
@@ -34,6 +36,9 @@ an admin page and a phone page, kept in step live.
 
 Good to know:
 
+- **The announcer** calls singers up by name and asks for applause when a song ends, everything twice (either can be
+  switched to once). The lines are recorded beforehand; each name is recorded as that singer gets near the front of the
+  queue, and joined on the end. Starting the song cuts him off. **Announce again** repeats it.
 - **Fair turns** (Settings) puts first-timers ahead of people who have already sung. Move anyone by hand.
 - **Videos that won't play:** some owners block their videos on other sites. The TV notices, swaps in the next best
   match and never offers that one again.
@@ -73,5 +78,6 @@ Needs Node 22.18 or newer (the server runs TypeScript directly). Without `FIREST
 
 - `shared/` types and the built-in songbook
 - `server/engine.ts` the rules (queue, phases, fair turns, undo); `server/app.ts` the API;
+  `server/announcer.ts` the announcer, and `server/lines.ts` what he says to begin with;
   `server/youtube.ts` finding and ranking karaoke videos; `server/songs.ts` the song search on phones
 - `web/src/sing` phones · `web/src/display` TV · `web/src/admin` admin · `web/src/poster` posters

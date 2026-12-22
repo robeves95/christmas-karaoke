@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AdminEntry, Entry, Overview, PublicState, TvPlayerState, TvStatus, Video, VideoResult } from '../shared/types.ts';
 import { CHEERS } from '../shared/types.ts';
+import { AnnouncerService } from './announcer.ts';
 import { Auth } from './auth.ts';
 import {
   addEntry, callUp, cleanSingers, cleanSong, current, emptyMeta, finale, find, finishSong, moveEntry, publicState, queued, RuleError,
@@ -46,8 +47,10 @@ export async function createApp(opts: AppOptions) {
   function mutate<T>(fn: () => Promise<T> | T): Promise<T> {
     const run = queue.then(fn);
     queue = run.catch(() => undefined);
-    return run.then((v) => { broadcast(); return v; });
+    return run.then((v) => { broadcast(); void announcer.fillNames(); return v; });
   }
+
+  const announcer = new AnnouncerService({ db, store, now, fetch: doFetch, newId, broadcast: () => broadcast() });
 
   // ---- undo: the last few positions of the night ------------------------------------------------
   type Mark = Pick<Entry, 'id' | 'status' | 'order' | 'startedAt' | 'endedAt'>;
@@ -60,8 +63,10 @@ export async function createApp(opts: AppOptions) {
   function step(fn: () => Entry[]): Promise<void> {
     return mutate(async () => {
       snapshot();
+      const { phase, currentId } = db.meta;
       let changed: Entry[];
       try { changed = fn(); } catch (e) { history.pop(); throw e; }
+      if (db.meta.phase !== phase || db.meta.currentId !== currentId) announcer.moved(phase);
       await Promise.all([store.saveMeta(db.meta), store.saveEntries(changed)]);
     });
   }
@@ -79,7 +84,7 @@ export async function createApp(opts: AppOptions) {
   const joinBase = (req?: Request) =>
     (db.config.publicUrl || opts.publicUrl || (req ? `${req.protocol}://${req.get('host')}` : lastBase)).replace(/\/+$/, '');
   let lastBase = '';
-  const state = (): PublicState => publicState(db, now(), joinBase(), played.entryId === db.meta.currentId ? played.time : 0);
+  const state = (): PublicState => publicState(db, now(), joinBase(), played.entryId === db.meta.currentId ? played.time : 0, announcer.cue);
 
   const clients = new Map<Response, { tv: boolean }>();
   function broadcast() {
@@ -158,7 +163,10 @@ export async function createApp(opts: AppOptions) {
   const ticker = setInterval(() => { void tick(); }, 500);
   ticker.unref();
   async function tick() {
-    if (db.meta.phase !== 'applause' || now() < db.meta.phaseAt + db.config.applauseSec * 1000) return;
+    announcer.tick();
+    // The announcer always gets to finish, and the room gets a moment to clap.
+    const wait = Math.max(db.config.applauseSec, announcer.cue ? announcer.cue.seconds + (announcer.cue.at - db.meta.phaseAt) / 1000 + 6 : 0);
+    if (db.meta.phase !== 'applause' || now() < db.meta.phaseAt + wait * 1000) return;
     const at = db.meta.phaseAt;
     if (!db.config.autoNext && queued(db).length) return;
     await step(() => {
@@ -207,6 +215,13 @@ export async function createApp(opts: AppOptions) {
   });
 
   app.get('/api/public/songs', async (req, res) => { res.json({ songs: await songs.search(str(req.query.q, 100)) }); });
+
+  /** The announcer's recordings, for the TV. A new recording always gets a new address. */
+  app.get('/api/public/audio/:id', async (req, res) => {
+    const mp3 = await announcer.audio(String(req.params.id));
+    if (!mp3) { res.status(404).json({ error: 'Not found.' }); return; }
+    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=31536000, immutable' }).send(mp3);
+  });
 
   const deviceOf = (req: Request) => {
     const d = str(req.body?.device ?? req.get('x-device'), 64);
@@ -286,6 +301,7 @@ export async function createApp(opts: AppOptions) {
       entries: db.entries.map(adminEntry),
       tv: tvStatus(),
       youtube: { hasKey: !!(db.secrets.youtubeKey || opts.youtubeKey), searchesToday: youtube.searchesToday, searchLimit: SEARCH_LIMIT, error: youtube.error },
+      announcer: { on: announcer.on, error: announcer.error },
       canUndo: history.length > 0,
       state: state(),
     };
@@ -425,6 +441,7 @@ export async function createApp(opts: AppOptions) {
   control('lobby', () => toLobby(db, now()));
   control('skip', () => skipCurrent(db, now()));
   control('finale', () => finale(db, now()));
+  api.post('/control/announce', async (_req, res) => { await mutate(() => announcer.replay()); res.json({ ok: true }); });
 
   const player = (name: string, fn: (req: Request) => void) => api.post(`/control/${name}`, async (req, res) => {
     await mutate(async () => { fn(req); await store.saveMeta(db.meta); });
@@ -464,6 +481,7 @@ export async function createApp(opts: AppOptions) {
         if (e) { Object.assign(e, m); changed.push(e); }
       }
       resetPlayed();
+      announcer.silence();
       played.time = to;
       await Promise.all([store.saveMeta(db.meta), store.saveEntries(changed)]);
     });
@@ -471,6 +489,7 @@ export async function createApp(opts: AppOptions) {
   });
 
   // Setup
+  announcer.routes(api, mutate);
   api.put('/admin/config', async (req, res) => {
     const b = req.body ?? {};
     await mutate(async () => {
@@ -509,6 +528,7 @@ export async function createApp(opts: AppOptions) {
       history.length = 0;
       resetPlayed();
       await store.deleteAllEntries();
+      await announcer.forgetNames();
       await store.saveMeta(db.meta);
     });
     res.json({ ok: true });

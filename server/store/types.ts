@@ -1,4 +1,4 @@
-import type { Config, Entry, Meta } from '../../shared/types.ts';
+import type { Announcer, Config, Entry, Meta } from '../../shared/types.ts';
 import type { DB, Secrets } from '../engine.ts';
 
 /** Persistence. The server keeps the whole night in memory and writes through. */
@@ -7,6 +7,11 @@ export interface Store {
   saveConfig(c: Config): Promise<void>;
   saveMeta(m: Meta): Promise<void>;
   saveSecrets(s: Secrets): Promise<void>;
+  saveAnnouncer(a: Announcer): Promise<void>;
+  /** The announcer's recordings (MP3). */
+  saveAudio(id: string, mp3: Buffer): Promise<void>;
+  getAudio(id: string): Promise<Buffer | null>;
+  deleteAudio(id: string): Promise<void>;
   saveBlocked(ids: string[]): Promise<void>;
   saveEntries(entries: Entry[]): Promise<void>;
   deleteAllEntries(): Promise<void>;
