@@ -43,6 +43,8 @@ export function Live({ ov, refresh, goSettings }: { ov: Overview; refresh: () =>
   if (!ov.tv.connected) warnings.push({ text: 'No TV is connected. Open the TV page on the big screen and click it once.', label: 'Open TV', act: () => window.open('/display', '_blank') });
   if (ov.announcer.error) warnings.push({ text: `The announcer cannot record names: ${ov.announcer.error}` });
   const missing = queue.filter((e) => !e.matching && (!e.video || e.blocked)).length;
+  const unsure = queue.filter((e) => !e.blocked && e.doubts.length > 0).length;
+  if (unsure) warnings.push({ text: `${unsure} song${unsure === 1 ? '' : 's'} may have the wrong video. Look for ⚠ in the queue.` });
   if (missing) warnings.push({ text: `${missing} song${missing === 1 ? ' needs' : 's need'} a video choosing.` });
 
   return (
@@ -70,7 +72,8 @@ export function Live({ ov, refresh, goSettings }: { ov: Overview; refresh: () =>
         {(phase === 'upnext' || phase === 'singing') && now?.video && (
           <div className="now-video">
             <img src={now.video.thumb} alt="" />
-            <div><strong>{now.video.title}</strong><span>{now.video.channel}{now.video.seconds ? ` · ${clock(now.video.seconds)}` : ''}</span></div>
+            <div><strong>{now.video.title}</strong><span>{now.video.channel}{now.video.seconds ? ` · ${clock(now.video.seconds)}` : ''}</span>
+              {phase === 'upnext' && now.doubts.length > 0 && <span className="chip chip-warn">⚠ {now.doubts.join('. ')}</span>}</div>
             <button className="btn btn-sm" onClick={() => setPicking(now.id)}>Change video</button>
           </div>
         )}
@@ -152,10 +155,11 @@ function VideoCell({ e, busy, run, pick }: { e: AdminEntry; busy: boolean; run: 
   if (e.matching && !e.video) return <div className="q-video"><span className="q-none">Finding a video…</span></div>;
   if (!e.video) return <div className="q-video"><button className="btn btn-hot" onClick={() => pick(e.id)}>Choose a video</button></div>;
   return (
-    <div className={`q-video ${e.blocked ? 'bad' : e.videoBy === 'host' ? 'good' : 'auto'}`}>
+    <div className={`q-video ${e.blocked ? 'bad' : e.videoBy === 'host' ? 'good' : e.doubts.length ? 'unsure' : 'auto'}`}>
       <button className="thumb" onClick={() => pick(e.id)} aria-label="Preview or change the video"><img src={e.video.thumb} alt="" loading="lazy" /><span>{clock(e.video.seconds)}</span></button>
       <div>
         <strong>{e.video.title}</strong><span className="muted">{e.video.channel}</span>
+        {!e.blocked && e.doubts.length > 0 && <span className="chip chip-warn">⚠ {e.doubts.join('. ')}</span>}
         <div className="q-video-act">
           {e.blocked ? <span className="chip chip-hot">Will not play</span>
             : e.videoBy === 'host' ? <span className="chip chip-ok">✓ Your pick</span>

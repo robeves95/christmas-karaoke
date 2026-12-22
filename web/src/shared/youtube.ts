@@ -9,17 +9,25 @@ export interface YTPlayer {
   unMute(): void;
   getCurrentTime(): number;
   getDuration(): number;
+  unloadModule(name: string): void;
+  setOption(module: string, option: string, value: unknown): void;
   destroy(): void;
 }
 interface YTNamespace {
   Player: new (el: HTMLElement, o: {
     width?: string | number; height?: string | number; videoId?: string; host?: string; playerVars?: Record<string, string | number>;
-    events?: { onReady?: () => void; onStateChange?: (e: { data: number }) => void; onError?: (e: { data: number }) => void };
+    events?: { onReady?: () => void; onApiChange?: () => void; onStateChange?: (e: { data: number }) => void; onError?: (e: { data: number }) => void };
   }) => YTPlayer;
 }
 declare global { interface Window { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void } }
 
 export const YT_STATE = { unstarted: -1, ended: 0, playing: 1, paused: 2, buffering: 3, cued: 5 } as const;
+
+/** YouTube turns captions on by itself for some videos, right over the karaoke words. There is no setting to stop it,
+ *  so they are switched off each time the player says it has loaded them. */
+export function captionsOff(p: YTPlayer | null) {
+  try { p?.unloadModule('captions'); p?.setOption('captions', 'track', {}); } catch { /* not loaded yet: nothing to switch off */ }
+}
 
 let loading: Promise<YTNamespace> | null = null;
 export function loadYouTube(): Promise<YTNamespace> {

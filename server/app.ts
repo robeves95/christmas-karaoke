@@ -3,7 +3,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import type { AdminEntry, Entry, Overview, PublicState, TvPlayerState, TvStatus, Video, VideoResult } from '../shared/types.ts';
+import type { AdminEntry, Entry, Overview, PublicState, Song, TvPlayerState, TvStatus, Video, VideoResult } from '../shared/types.ts';
 import { CHEERS } from '../shared/types.ts';
 import { AnnouncerService } from './announcer.ts';
 import { Auth } from './auth.ts';
@@ -13,7 +13,8 @@ import {
 } from './engine.ts';
 import { SongSearch } from './songs.ts';
 import type { Store } from './store/types.ts';
-import { karaokeQuery, SEARCH_LIMIT, YouTube, type Fetch } from './youtube.ts';
+import { judge, rank } from './match.ts';
+import { SEARCH_LIMIT, YouTube, type Fetch } from './youtube.ts';
 
 export interface AppOptions {
   store: Store;
@@ -38,8 +39,7 @@ export async function createApp(opts: AppOptions) {
   const doFetch: Fetch = opts.fetch ?? ((u, i) => fetch(u, i));
   const auth = new Auth(opts.password, opts.secret);
   const db: DB = await store.load();
-  const youtube = new YouTube({ store, now, fetch: doFetch, key: () => db.secrets.youtubeKey || opts.youtubeKey || null });
-  await youtube.init();
+  const youtube = new YouTube({ store, now, fetch: doFetch, key: () => db.secrets.youtubeKey || opts.youtubeKey || null, changed: () => broadcast() });
   const songs = new SongSearch(doFetch);
 
   // ---- serialised changes + broadcast ---------------------------------------------------------
@@ -292,7 +292,9 @@ export async function createApp(opts: AppOptions) {
   const api = express.Router();
   api.use(requireAuth);
 
-  const adminEntry = (e: Entry): AdminEntry => ({ ...e, device: e.device ? 'phone' : null, blocked: !!e.video && db.blocked.includes(e.video.id), matching: matching.has(e.id) });
+  const adminEntry = (e: Entry): AdminEntry => ({ ...e, device: e.device ? 'phone' : null, blocked: !!e.video && db.blocked.includes(e.video.id), matching: matching.has(e.id),
+    doubts: e.video && e.videoBy === 'auto' ? judge(e.song, e.video).doubts : [],
+  });
   api.get('/admin/overview', (req, res) => {
     const o: Overview = {
       config: db.config,
@@ -300,7 +302,7 @@ export async function createApp(opts: AppOptions) {
       joinBase: joinBase(req),
       entries: db.entries.map(adminEntry),
       tv: tvStatus(),
-      youtube: { hasKey: !!(db.secrets.youtubeKey || opts.youtubeKey), searchesToday: youtube.searchesToday, searchLimit: SEARCH_LIMIT, error: youtube.error },
+      youtube: { hasKey: !!(db.secrets.youtubeKey || opts.youtubeKey), searchesToday: youtube.searchesToday, searchLimit: SEARCH_LIMIT, error: youtube.error, library: { songs: youtube.library.size, building: youtube.library.building } },
       announcer: { on: announcer.on, error: announcer.error },
       canUndo: history.length > 0,
       state: state(),
@@ -407,13 +409,30 @@ export async function createApp(opts: AppOptions) {
     res.json({ ok: true });
   });
 
+  /** Best match first, each with whatever there is to be careful about. */
+  const results = (list: Video[], song?: Song): VideoResult[] => {
+    const once = list.filter((v, i) => list.findIndex((x) => x.id === v.id) === i);
+    return (song ? rank(song, once) : once.map((v) => ({ ...v, verdict: { doubts: [] as string[] } })))
+      .map(({ verdict, ...v }) => ({ ...v, blocked: db.blocked.includes(v.id), doubts: verdict.doubts }));
+  };
   api.get('/admin/youtube/search', async (req, res) => {
-    const list = await youtube.search(str(req.query.q));
-    res.json({ videos: list.map((v): VideoResult => ({ ...v, blocked: db.blocked.includes(v.id) })) });
+    const q = str(req.query.q);
+    const e = db.entries.find((x) => x.id === req.query.entry);
+    const own = await youtube.library.search(q);
+    // Out of searches? The library can still help.
+    let error: string | null = null;
+    const list = await youtube.search(q).catch((err: unknown) => { if (!own.length || !(err instanceof RuleError)) throw err; error = err.message; return []; });
+    res.json({ videos: results([...own, ...list], e?.song), error });
   });
+  /** What the app would suggest for this song. Free: nothing here uses up a search. */
+  api.get('/admin/entries/:id/videos', async (req, res) => {
+    const { song } = find(db, String(req.params.id));
+    res.json({ videos: results(await youtube.suggest(song), song) });
+  });
+  api.post('/admin/youtube/library', (_req, res) => { void youtube.library.build(true); res.json({ ok: true }); });
   api.post('/admin/youtube/lookup', async (req, res) => {
     const v = await youtube.lookup(str(req.body?.link, 300));
-    res.json({ video: { ...v, blocked: db.blocked.includes(v.id) } satisfies VideoResult });
+    res.json({ video: { ...v, blocked: db.blocked.includes(v.id), doubts: [] } satisfies VideoResult });
   });
   /** A preview in the admin hit "cannot be played here", so the TV would too. */
   api.post('/admin/youtube/blocked', async (req, res) => {
@@ -422,7 +441,6 @@ export async function createApp(opts: AppOptions) {
     await mutate(async () => { if (!db.blocked.includes(id)) { db.blocked.push(id); await store.saveBlocked(db.blocked); } });
     res.json({ ok: true });
   });
-  api.get('/admin/query/:id', (req, res) => { res.json({ q: karaokeQuery(find(db, String(req.params.id)).song) }); });
 
   // Running the night
   const control = (name: string, fn: (req: Request) => Entry[]) => api.post(`/control/${name}`, async (req, res) => {
@@ -518,6 +536,7 @@ export async function createApp(opts: AppOptions) {
     if (key && !/^[\w-]{20,}$/.test(key)) throw new RuleError('That does not look like an API key.', 400);
     await mutate(async () => { db.secrets.youtubeKey = key || null; await store.saveSecrets(db.secrets); });
     youtube.error = null;
+    void youtube.library.build();
     res.json({ ok: true });
   });
   api.post('/admin/reset', async (req, res) => {
@@ -558,10 +577,13 @@ export async function createApp(opts: AppOptions) {
     res.status(500).json({ error: 'Something went wrong. Try again.' });
   });
 
+  await youtube.init();
+
   return {
-    app, db, tick,
+    app, db, tick, library: youtube.library,
     close: async () => {
       clearInterval(ticker);
+      youtube.library.close();
       if (cheerTimer) clearTimeout(cheerTimer);
       await queue;
       for (const c of clients.keys()) c.end();

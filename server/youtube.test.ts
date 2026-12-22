@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { tidyTitle } from './songs.ts';
-import { isoSeconds, karaokeScore, videoIdFrom } from './youtube.ts';
-import type { Video } from '../shared/types.ts';
+import { isoSeconds, videoIdFrom } from './youtube.ts';
 
 describe('youtube helpers', () => {
   it('reads every kind of link', () => {
@@ -16,16 +15,6 @@ describe('youtube helpers', () => {
     assert.equal(isoSeconds('PT1H2S'), 3602);
     assert.equal(isoSeconds('P0D'), null);
     assert.equal(isoSeconds(undefined), null);
-  });
-  it('prefers a real karaoke version', () => {
-    const song = { title: 'Last Christmas', artist: 'Wham!', art: null };
-    const v = (title: string, channel = 'Someone', seconds = 260): Video => ({ id: 'x', title, channel, seconds, thumb: '' });
-    const good = karaokeScore(song, v('Wham! - Last Christmas (Karaoke Version)', 'Sing King'));
-    assert.ok(good > 80);
-    assert.ok(good > karaokeScore(song, v('Last Christmas Karaoke with lead vocals')));
-    assert.ok(karaokeScore(song, v('Wham! - Last Christmas (Official Video)')) < 0);
-    assert.ok(karaokeScore(song, v('All I Want For Christmas Karaoke', 'Sing King')) < good - 60);
-    assert.ok(karaokeScore(song, v('Last Christmas Karaoke 1 hour', 'x', 3600)) < 0);
   });
   it('tidies song titles', () => {
     assert.equal(tidyTitle('Mr. Brightside (Remastered 2013)'), 'Mr. Brightside');

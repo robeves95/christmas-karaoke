@@ -59,6 +59,7 @@ h3 { font-size: 22px; font-weight: 800; display: flex; align-items: baseline; ga
 .btn-ok { background: var(--mint); }
 .btn.on { background: var(--ink); color: var(--sun); }
 .chip-ok { background: var(--mint); }
+.chip-warn { background: var(--gold); text-transform: none; font: 700 12.5px/1.25 var(--font); margin: 4px 0 0; }
 .chip-duo { background: var(--pink); }
 .icon:disabled { opacity: .3; cursor: default; }
 :is(button, a):focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
@@ -120,6 +121,8 @@ button.thumb { cursor: pointer; }
 .thumb span { position: absolute; right: 3px; bottom: 3px; background: rgba(0, 0, 0, .85); color: #fff; font: 700 11px var(--mono); padding: 1px 4px; }
 .thumb span:empty { display: none; }
 .q-video.good .thumb { border-color: var(--mint); }
+.q-video .chip-warn, .now-video .chip-warn { display: block; width: fit-content; }
+.q-video.unsure .thumb { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold); }
 .q-video.bad .thumb { border-color: var(--hot); opacity: .6; }
 .q-act { display: flex; flex-direction: column; gap: 6px; }
 .q-move { display: flex; gap: 4px; }

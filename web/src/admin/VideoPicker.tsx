@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clock, names, type AdminEntry, type Video, type VideoResult } from '../../../shared/types.ts';
 import { api } from '../shared/api.ts';
-import { loadYouTube, playerErrorText, YT_STATE, type YTPlayer } from '../shared/youtube.ts';
+import { captionsOff, loadYouTube, playerErrorText, YT_STATE, type YTPlayer } from '../shared/youtube.ts';
 import { Modal } from './Modal.tsx';
 import { toast } from './toast.tsx';
 
@@ -16,18 +16,34 @@ export function VideoPicker({ entry, left, hasKey, onClose }: { entry: AdminEntr
   const [bad, setBad] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  /** Still showing the app's own suggestions, which cost nothing. */
+  const [free, setFree] = useState(true);
 
   const search = async (text = q) => {
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setFree(false);
     try {
       if (looksLikeLink(text)) {
         const { video } = await api<{ video: VideoResult }>('POST', '/admin/youtube/lookup', { link: text });
         setVideos([video]); setPreview(video);
-      } else setVideos((await api<{ videos: VideoResult[] }>('GET', `/admin/youtube/search?q=${encodeURIComponent(text)}`)).videos);
+      } else {
+        const r = await api<{ videos: VideoResult[]; error: string | null }>('GET', `/admin/youtube/search?q=${encodeURIComponent(text)}&entry=${entry.id}`);
+        setVideos(r.videos);
+        if (r.error) setErr(r.error);
+      }
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   };
-  useEffect(() => { if (hasKey) void search(); }, []);
+  // The library first. YouTube searches are precious, so one is only used when the library has nothing, or when asked.
+  useEffect(() => {
+    let gone = false;
+    setBusy(true);
+    api<{ videos: VideoResult[] }>('GET', `/admin/entries/${entry.id}/videos`).then((r) => r.videos, () => []).then((list) => {
+      if (gone) return;
+      setBusy(false);
+      if (list.length) setVideos(list); else if (hasKey) void search();
+    });
+    return () => { gone = true; };
+  }, []);
 
   const choose = async (v: Video) => {
     setBusy(true);
@@ -39,9 +55,10 @@ export function VideoPicker({ entry, left, hasKey, onClose }: { entry: AdminEntr
     <Modal wide title={`${entry.song.title} · ${names(entry.singers)}`} onClose={onClose}>
       <form className="yt-search" onSubmit={(e) => { e.preventDefault(); void search(); }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search YouTube, or paste a YouTube link" aria-label="Search YouTube or paste a link" />
-        <button className="btn btn-hot" disabled={busy || !q.trim()}>{busy ? 'Looking…' : looksLikeLink(q) ? 'Use link' : 'Search'}</button>
+        <button className="btn btn-hot" disabled={busy || !q.trim()}>{busy ? 'Looking…' : looksLikeLink(q) ? 'Use link' : 'Search YouTube'}</button>
       </form>
       <p className="help yt-note">
+        {free && !!videos?.length && <>These are from the karaoke library and earlier searches. Not right? Press Search YouTube. </>}
         {hasKey && <>{left} YouTube searches left today (repeats are free). </>}
         <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(looksLikeLink(q) ? `${entry.song.title} karaoke` : q)}`} target="_blank" rel="noreferrer">Search on YouTube itself ↗</a> and paste the link here.
       </p>
@@ -55,6 +72,7 @@ export function VideoPicker({ entry, left, hasKey, onClose }: { entry: AdminEntr
                 if ([2, 100, 101, 150].includes(code)) void api('POST', '/admin/youtube/blocked', { id: preview.id }).catch(() => undefined);
               }} />
               <strong>{preview.title}</strong>
+              {entry.video?.id === preview.id && entry.doubts.length > 0 && <span className="chip chip-warn">⚠ {entry.doubts.join('. ')}</span>}
               <span className="muted">{preview.channel}{preview.seconds ? ` · ${clock(preview.seconds)}` : ''}</span>
               {bad[preview.id] && <div className="form-error">{bad[preview.id]} Pick another.</div>}
               <button className="btn btn-hot btn-lg" disabled={busy || !!bad[preview.id]} onClick={() => choose(preview)}>✓ Use this video</button>
@@ -69,6 +87,7 @@ export function VideoPicker({ entry, left, hasKey, onClose }: { entry: AdminEntr
                 <span className="thumb"><img src={v.thumb} alt="" loading="lazy" /><span>{clock(v.seconds)}</span></span>
                 <span className="yt-text"><strong>{v.title}</strong><span className="muted">{v.channel}</span>
                   {(v.blocked || bad[v.id]) && <span className="chip chip-hot">Will not play</span>}
+                  {!v.blocked && !bad[v.id] && v.doubts.length > 0 && <span className="chip chip-warn">⚠ {v.doubts[0]}</span>}
                   {entry.video?.id === v.id && <span className="chip chip-ok">Chosen now</span>}</span>
               </button>
               <button className="btn btn-sm" disabled={busy || !!bad[v.id]} onClick={() => choose(v)}>Use</button>
@@ -92,7 +111,7 @@ function Preview({ video, onBad }: { video: Video; onBad: (code: number) => void
       host.current.replaceChildren(el);
       p = new YT.Player(el, {
         width: '100%', height: '100%', videoId: video.id, playerVars: { rel: 0, playsinline: 1, origin: location.origin },
-        events: { onError: ({ data }) => onBad(data), onStateChange: ({ data }) => { if (data === YT_STATE.playing) setFailed(false); } },
+        events: { onError: ({ data }) => onBad(data), onApiChange: () => captionsOff(p), onStateChange: ({ data }) => { if (data === YT_STATE.playing) setFailed(false); } },
       });
     }).catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; p?.destroy(); };

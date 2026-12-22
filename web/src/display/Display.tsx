@@ -201,7 +201,8 @@ function Singing({ state, now, total }: { state: PublicState; now: NowSinging; t
   return (
     <>
       <aside className="side">
-        {state.signupsOpen ? <JoinCard state={state} /> : <Logo className="side-logo" />}
+        <Logo className="side-logo" />
+        {state.signupsOpen && <JoinCard state={state} />}
         <div className="side-cheers"><strong className="mono" key={total}>{total}</strong><span>cheers from<br />your phones</span></div>
       </aside>
       <footer className="bar">

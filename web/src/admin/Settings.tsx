@@ -45,7 +45,15 @@ export function Settings({ ov, refresh }: { ov: Overview; refresh: () => Promise
           ? <p className="ok-line">✓ Connected. {ov.youtube.searchesToday} of {ov.youtube.searchLimit} searches used today.</p>
           : <p className="form-error">No API key yet: songs will not find their own videos, but you can paste links.</p>}
         {ov.youtube.error && <p className="form-error">{ov.youtube.error}</p>}
-        <p className="help">The deploy script makes a key by itself. Only paste one here to replace it. YouTube allows 100 searches a day, starting again at 8am UK time; each different song uses one.</p>
+        {ov.youtube.hasKey && (
+          <p className={ov.youtube.library.songs ? 'ok-line' : 'help'}>
+            {ov.youtube.library.songs > 0 && `✓ Karaoke library: ${ov.youtube.library.songs.toLocaleString('en-GB')} videos. `}
+            {ov.youtube.library.building ? 'Reading the karaoke channels… this takes a few minutes.'
+              : <button className="link" disabled={busy} onClick={() => run('POST', '/admin/youtube/library', {}, 'Reading the karaoke channels')}>{ov.youtube.library.songs ? 'Update it' : 'Read the karaoke channels'} →</button>}
+          </p>
+        )}
+        <p className="help">Songs are found in the library first, which uses no searches. YouTube is only searched for the rest: it allows 100 searches a day, starting again at 8am UK time. Guests looking for a song on their phones never use any.</p>
+        <p className="help">The deploy script makes a key by itself. Only paste one here to replace it.</p>
         <form className="row" onSubmit={(e) => { e.preventDefault(); void run('PUT', '/admin/youtube-key', { key }).then(() => setKey('')); }}>
           <input className="plain-input" type="password" autoComplete="off" value={key} placeholder="YouTube Data API key" aria-label="YouTube Data API key" onChange={(e) => setKey(e.target.value)} />
           <button className="btn" disabled={busy || !key.trim()}>Save key</button>

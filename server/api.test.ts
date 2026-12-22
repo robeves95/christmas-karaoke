@@ -14,6 +14,9 @@ let app: Awaited<ReturnType<typeof createApp>>;
 let server: ReturnType<typeof app.app.listen>;
 let searches = 0;
 let quota = false;
+let lists = 0;
+let lastSearch = '';
+const LIBRARY: Record<string, string> = { libraryAAAA: 'The Killers - Human (Karaoke Version)', libraryBBBB: 'The Killers - Somebody Told Me (Karaoke Version)', libraryNOPE: 'The Killers - Bones (Karaoke Version)' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
 
 /** Pretend YouTube and Deezer. Every search finds two karaoke versions and one that is not. */
@@ -26,11 +29,21 @@ const fakeFetch = async (url: string): Promise<Response> => {
   if (u.pathname.endsWith('/search')) {
     if (quota) return json({ error: { errors: [{ reason: 'quotaExceeded' }] } }, 403);
     searches++;
+    lastSearch = u.searchParams.get('q')!;
     return json({ items: ['karaokeAAAA', 'officialAAA', 'karaokeBBBB', 'notembedded'].map((videoId) => ({ id: { videoId } })) });
   }
+  if (u.pathname.endsWith('/playlistItems')) {
+    // Two pages from one channel; the others are not answering.
+    if (u.searchParams.get('playlistId') !== 'UUrk8mp-ugqtAbjif6JARjlw') return json({}, 500);
+    lists++;
+    const item = (videoId: string, title: string) => ({ snippet: { title, resourceId: { videoId } } });
+    return u.searchParams.get('pageToken') ? json({ items: [item('libraryBBBB', 'The Killers - Somebody Told Me (Karaoke Version)')] })
+      : json({ nextPageToken: 'p2', items: [item('libraryAAAA', 'The Killers - Human (Karaoke Version)'), item('libraryNOPE', 'The Killers - Bones (Karaoke Version)'), item('libraryCLIP', 'Human Karaoke #shorts')] });
+  }
   if (u.pathname.endsWith('/videos')) return json({ items: u.searchParams.get('id')!.split(',').map((id) => ({
-    id, status: { embeddable: id !== 'notembedded', privacyStatus: 'public' }, contentDetails: { duration: 'PT3M30S' },
-    snippet: { title: id.startsWith('karaoke') ? 'Mr Brightside One Two Three karaoke version' : 'Official video', channelTitle: 'Chan' },
+    id, status: { embeddable: id !== 'notembedded' && id !== 'libraryNOPE', privacyStatus: 'public' }, contentDetails: { duration: 'PT3M30S' },
+    snippet: LIBRARY[id] ? { title: LIBRARY[id], channelTitle: 'Zoom Karaoke Official' }
+      : { title: id.startsWith('karaoke') ? `${lastSearch.replace(/ the killers karaoke$/, '')} - The Killers karaoke version` : 'Official video', channelTitle: 'Chan Karaoke' },
   })) });
   return json({}, 404);
 };
@@ -143,6 +156,41 @@ describe('API', () => {
     assert.equal(t.phase, 'upnext');
     assert.deepEqual(t.now!.singers, ['Ann', 'Bob']);
     assert.equal(t.sung.length, 1);
+  });
+  it('finds songs in the library without searching, and says when it is unsure', async () => {
+    const add = async (title: string, artist = 'The Killers') => {
+      const id = (await call<{ id: string }>('POST', '/api/admin/entries', { kind: 'solo', singers: ['Liv'], song: { title, artist } })).body.id;
+      await until(async () => !(await overview()).entries.find((e) => e.id === id)!.matching);
+      return (await overview()).entries.find((e) => e.id === id)!;
+    };
+    assert.equal((await overview()).youtube.library.songs, 3);
+    assert.equal((await overview()).youtube.error, null);
+    const was = searches;
+    const a = await add('Human');
+    assert.deepEqual([a.video!.id, a.videoBy, a.doubts], ['libraryAAAA', 'auto', []]);
+    assert.equal(searches, was);
+    // The library's copy will not play here, so it searches.
+    assert.notEqual((await add('Bones')).video?.id, 'libraryNOPE');
+    assert.equal(searches, was + 1);
+    // Nothing better anywhere, so it takes the other artist's version and says so.
+    quota = true;
+    const c = await add('Somebody Told Me', 'Somebody Else Entirely');
+    assert.equal(c.video!.id, 'libraryBBBB');
+    assert.match(c.doubts[0], /Might not be/);
+    const list = await call<{ videos: { id: string; doubts: string[] }[] }>('GET', `/api/admin/entries/${c.id}/videos`);
+    assert.equal(list.body.videos[0].id, 'libraryBBBB');
+    const typed = await call<{ videos: { id: string }[]; error: string }>('GET', `/api/admin/youtube/search?q=somebody%20told&entry=${c.id}`);
+    assert.equal(typed.body.videos[0].id, 'libraryBBBB');
+    assert.match(typed.body.error, /used up/);
+    quota = false;
+    assert.equal((await call('PUT', `/api/admin/entries/${c.id}/video`, {})).status, 200);
+    assert.deepEqual((await overview()).entries.find((e) => e.id === c.id)!.doubts, []);
+    for (const e of (await overview()).entries.filter((x) => x.singers[0] === 'Liv')) await call('DELETE', `/api/admin/entries/${e.id}`);
+    const read = lists;
+    const again = await createApp({ store: new FileStore(dir), password: 'pw', secret: 's', youtubeKey: 'k', now: () => clock, fetch: fakeFetch });
+    await again.library.ready;
+    assert.deepEqual([again.library.size, lists], [3, read], 'the library is kept, not fetched again');
+    await again.close();
   });
   it('still takes songs when the searches run out', async () => {
     quota = true;

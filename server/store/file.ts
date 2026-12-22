@@ -1,8 +1,9 @@
 // Local development store: one JSON file.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Announcer, Config, Entry, Meta } from '../../shared/types.ts';
 import { emptyDB, type DB, type Secrets } from '../engine.ts';
+import type { SavedChannel } from '../library.ts';
 import type { SavedSearch, Store, Usage } from './types.ts';
 
 type Saved = DB & { searches: Record<string, SavedSearch>; usage: Usage };
@@ -13,8 +14,9 @@ export class FileStore implements Store {
   private file: string;
   private pending: Promise<void> = Promise.resolve();
   private audio: string;
+  private library: string;
 
-  constructor(dir: string) { this.file = path.join(dir, 'karaoke.json'); this.audio = path.join(dir, 'audio'); }
+  constructor(dir: string) { this.file = path.join(dir, 'karaoke.json'); this.audio = path.join(dir, 'audio'); this.library = path.join(dir, 'library'); }
 
   async load(): Promise<DB> {
     const base = empty();
@@ -57,6 +59,17 @@ export class FileStore implements Store {
   async deleteAllEntries() { this.db.entries = []; await this.flush(); }
   async getSearch(key: string) { return structuredClone(this.db.searches[key] ?? null); }
   async saveSearch(key: string, s: SavedSearch) { this.db.searches[key] = structuredClone(s); await this.flush(); }
+  async getLibrary() {
+    const out: Record<string, SavedChannel> = {};
+    for (const f of await readdir(this.library).catch(() => [])) {
+      if (f.endsWith('.json')) out[f.slice(0, -5)] = JSON.parse(await readFile(path.join(this.library, f), 'utf8')) as SavedChannel;
+    }
+    return out;
+  }
+  async saveLibrary(channel: string, s: SavedChannel) {
+    await mkdir(this.library, { recursive: true });
+    await writeFile(path.join(this.library, `${path.basename(channel)}.json`), JSON.stringify(s));
+  }
   async getUsage() { return { ...this.db.usage }; }
   async saveUsage(u: Usage) { this.db.usage = { ...u }; await this.flush(); }
 }

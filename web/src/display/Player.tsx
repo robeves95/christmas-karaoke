@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PublicState, TvPlayerState } from '../../../shared/types.ts';
-import { loadYouTube, YT_STATE, type YTPlayer } from '../shared/youtube.ts';
+import { captionsOff, loadYouTube, YT_STATE, type YTPlayer } from '../shared/youtube.ts';
 
 const screenId = crypto.getRandomValues(new Uint32Array(3)).join('-');
 
@@ -32,10 +32,11 @@ export function Player({ state, started, onMain }: { state: PublicState; started
         playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, origin: location.origin },
         events: {
           onReady: () => { if (!gone) { yt.current = p; setReady(true); } },
+          onApiChange: () => captionsOff(p),
           onStateChange: ({ data }) => {
             const n = now.current;
             if (!n.videoId) return;
-            if (data === YT_STATE.playing) { n.player = 'playing'; n.error = 0; setStuck(false); }
+            if (data === YT_STATE.playing) { n.player = 'playing'; n.error = 0; setStuck(false); captionsOff(p); }
             else if (data === YT_STATE.paused) n.player = 'paused';
             else if (data === YT_STATE.ended) n.player = 'ended';
             else if (data === YT_STATE.buffering) n.player = 'loading';

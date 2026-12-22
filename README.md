@@ -36,6 +36,10 @@ an admin page and a phone page, kept in step live.
 
 Good to know:
 
+- **Finding videos:** the app keeps the song lists of ten big karaoke channels (about 80,000 videos) and looks there
+  first, which uses no YouTube searches. It reads them by itself the first time it starts, in a few minutes, and
+  refreshes them every 20 days. YouTube is searched only for what is missing (100 a day). Anything the app is not sure
+  of is marked ⚠ in the queue with the reason. Sing King is not there because it blocks playing outside YouTube.
 - **The announcer** calls singers up by name and asks for applause when a song ends, everything twice (either can be
   switched to once). The lines are recorded beforehand; each name is recorded as that singer gets near the front of the
   queue, and joined on the end. Starting the song cuts him off. **Announce again** repeats it.
@@ -79,5 +83,6 @@ Needs Node 22.18 or newer (the server runs TypeScript directly). Without `FIREST
 - `shared/` types and the built-in songbook
 - `server/engine.ts` the rules (queue, phases, fair turns, undo); `server/app.ts` the API;
   `server/announcer.ts` the announcer, and `server/lines.ts` what he says to begin with;
+  `server/library.ts` the karaoke channels' song lists, `server/match.ts` judging whether a video is the right one;
   `server/youtube.ts` finding and ranking karaoke videos; `server/songs.ts` the song search on phones
 - `web/src/sing` phones · `web/src/display` TV · `web/src/admin` admin · `web/src/poster` posters

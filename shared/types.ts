@@ -18,6 +18,8 @@ export interface Video {
   channel: string;
   seconds: number | null;
   thumb: string;
+  /** Times watched, when YouTube said. */
+  views?: number;
 }
 
 export type Kind = 'solo' | 'duo';
@@ -158,6 +160,8 @@ export interface AdminEntry extends Entry {
   /** This video refused to play on the TV or in a preview. */
   blocked: boolean;
   matching: boolean;
+  /** Why the app's own pick wants a look before it goes on the TV. Empty = looks right. */
+  doubts: string[];
 }
 
 export interface Overview {
@@ -166,7 +170,7 @@ export interface Overview {
   joinBase: string;
   entries: AdminEntry[];
   tv: TvStatus;
-  youtube: { hasKey: boolean; searchesToday: number; searchLimit: number; error: string | null };
+  youtube: { hasKey: boolean; searchesToday: number; searchLimit: number; error: string | null; library: { songs: number; building: boolean } };
   announcer: { on: boolean; error: string | null };
   canUndo: boolean;
   state: PublicState;
@@ -174,6 +178,7 @@ export interface Overview {
 
 export interface VideoResult extends Video {
   blocked: boolean;
+  doubts: string[];
 }
 
 export const CHEERS = ['👏', '❤️', '🔥', '🎄', '😂', '🎤'] as const;

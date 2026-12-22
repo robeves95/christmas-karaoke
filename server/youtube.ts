@@ -1,9 +1,11 @@
 // Finding karaoke videos with the YouTube Data API.
-// YouTube allows 100 searches a day (reset at midnight Pacific time), so every search is remembered,
-// and the app's own guesses leave some of the allowance for the host.
+// The app's own library (library.ts) answers most songs. YouTube allows 100 searches a day (reset at midnight
+// Pacific time), so they are for the rest: every search is remembered, and the app's own leave some for the host.
 import type { Song, Video } from '../shared/types.ts';
 import { plain } from '../shared/songbook.ts';
 import { RuleError } from './engine.ts';
+import { Library } from './library.ts';
+import { rank, type Verdict } from './match.ts';
 import type { SavedSearch, Store, Usage } from './store/types.ts';
 
 export const SEARCH_LIMIT = 100;
@@ -37,31 +39,12 @@ export function isoSeconds(d: string | undefined): number | null {
   return dd * 86400 + h * 3600 + mi * 60 + s || null;
 }
 
-const GOOD_CHANNELS = /sing king|karafun|zoom karaoke|party tyme|stingray|sunfly|mr entertainer|singalong|karaoke/i;
-/** How likely a video is to be a proper karaoke version of this song. Below zero = do not pick it unasked. */
-export function karaokeScore(song: Song, v: Video): number {
-  const t = ` ${plain(v.title)} `;
-  let score = 0;
-  if (/ karaoke /.test(t)) score += 40;
-  else if (/ (instrumental|backing track|sing along) /.test(t)) score += 10;
-  else score -= 60;
-  const words = plain(song.title.replace(/\(.*?\)/g, '')).split(' ').filter(Boolean);
-  const hit = words.filter((w) => t.includes(` ${w} `)).length / Math.max(1, words.length);
-  score += hit === 1 ? 40 : hit >= 0.6 ? 10 : -60;
-  const artist = plain(song.artist).split(' ').filter((w) => w.length > 2 && w !== 'and' && w !== 'the');
-  if (artist.some((w) => t.includes(` ${w} `))) score += 15;
-  if (GOOD_CHANNELS.test(v.channel)) score += 12;
-  if (/ (with (lead )?vocals?|lead vocals?|vocal version|reaction|tutorial|lesson|cover by|live at|medley|megamix|1 hour|8d) /.test(t)) score -= 35;
-  if (/ (higher|lower|female|male) key | (piano|acoustic|slowed|sped up|nightcore) /.test(t)) score -= 12;
-  if (v.seconds !== null && (v.seconds < 75 || v.seconds > 600)) score -= 60;
-  return score;
-}
-
 interface ApiVideo {
   id: string;
   snippet?: { title?: string; channelTitle?: string; thumbnails?: Record<string, { url: string }> };
   contentDetails?: { duration?: string; regionRestriction?: { allowed?: string[]; blocked?: string[] } };
   status?: { embeddable?: boolean; privacyStatus?: string };
+  statistics?: { viewCount?: string };
 }
 const playable = (v: ApiVideo) => {
   const r = v.contentDetails?.regionRestriction;
@@ -71,6 +54,7 @@ const playable = (v: ApiVideo) => {
 const toVideo = (v: ApiVideo): Video => ({
   id: v.id, title: v.snippet?.title ?? 'Untitled', channel: v.snippet?.channelTitle ?? '',
   seconds: isoSeconds(v.contentDetails?.duration), thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
+  ...(v.statistics?.viewCount && { views: Number(v.statistics.viewCount) || 0 }),
 });
 
 const pacificDay = (now: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(now);
@@ -78,6 +62,7 @@ const pacificDay = (now: number) => new Intl.DateTimeFormat('en-CA', { timeZone:
 export class YouTube {
   /** The last thing that went wrong, for the host to see. */
   error: string | null = null;
+  readonly library: Library;
   private store: Store;
   private key: () => string | null;
   private now: () => number;
@@ -86,50 +71,65 @@ export class YouTube {
   private memory = new Map<string, SavedSearch>();
   private exhaustedDay = '';
 
-  constructor(o: { store: Store; key: () => string | null; now: () => number; fetch: Fetch }) {
+  constructor(o: { store: Store; key: () => string | null; now: () => number; fetch: Fetch; changed?: () => void }) {
     this.store = o.store; this.key = o.key; this.now = o.now; this.fetch = o.fetch;
+    this.library = new Library({
+      store: o.store, now: o.now, hasKey: () => !!o.key(), changed: o.changed ?? (() => undefined), page: (params) => this.get('playlistItems', params, true),
+    });
   }
-  async init() { this.usage = await this.store.getUsage(); }
+  async init() { this.usage = await this.store.getUsage(); this.library.init(); }
 
   get searchesToday() {
     const day = pacificDay(this.now());
     return this.exhaustedDay === day ? SEARCH_LIMIT : this.usage.day === day ? this.usage.searches : 0;
   }
 
-  private async get<T>(path: string, params: Record<string, string>): Promise<T> {
+  /** `quiet` = work in the background: a failure is not worth telling the host about. */
+  private async get<T>(path: string, params: Record<string, string>, quiet = false): Promise<T> {
     const key = this.key();
     if (!key) throw new RuleError('YouTube search is not set up yet. Add the API key in Settings, or paste a YouTube link.');
     let res: Response;
     try {
       // The key goes in a header, so it never ends up in a logged address.
       res = await this.fetch(`${API}/${path}?${new URLSearchParams(params)}`, { headers: { 'X-Goog-Api-Key': key }, signal: AbortSignal.timeout(8000) });
-    } catch { throw this.fail('Could not reach YouTube. Try again, or paste a YouTube link.'); }
-    if (res.ok) { this.error = null; return await res.json() as T; }
+    } catch { throw this.fail('Could not reach YouTube. Try again, or paste a YouTube link.', quiet); }
+    if (res.ok) {
+      if (this.searchesToday < SEARCH_LIMIT) this.error = null;
+      return await res.json() as T;
+    }
     const body = await res.json().catch(() => ({})) as { error?: { message?: string; status?: string; errors?: { reason?: string }[] } };
     const reason = body.error?.errors?.[0]?.reason ?? '';
     console.error('youtube', path, res.status, reason, body.error?.message);
     if (res.status === 429 || /quota|rateLimit/i.test(reason) || body.error?.status === 'RESOURCE_EXHAUSTED') {
-      if (path === 'search') this.exhaustedDay = pacificDay(this.now());
-      throw this.fail("Today's YouTube searches are used up (they come back at 8am UK time). Paste a YouTube link instead.");
+      if (path !== 'search') throw this.fail('YouTube is not answering any more questions today. Paste a YouTube link instead.', quiet);
+      this.exhaustedDay = pacificDay(this.now());
+      throw this.fail("Today's YouTube searches are used up (they come back at 8am UK time). Songs in the karaoke library still work, or paste a YouTube link.");
     }
-    if (res.status === 400 || res.status === 403) throw this.fail('YouTube refused the API key. Check it in Settings.');
-    throw this.fail('YouTube had a problem. Try again, or paste a YouTube link.');
+    if (res.status === 400 || res.status === 403) throw this.fail('YouTube refused the API key. Check it in Settings.', quiet);
+    throw this.fail('YouTube had a problem. Try again, or paste a YouTube link.', quiet);
   }
-  private fail(message: string) { this.error = message; return new RuleError(message, 502); }
+  private fail(message: string, quiet = false) { if (!quiet) this.error = message; return new RuleError(message, 502); }
 
   private async details(ids: string[]): Promise<ApiVideo[]> {
     if (!ids.length) return [];
-    const r = await this.get<{ items?: ApiVideo[] }>('videos', { part: 'snippet,contentDetails,status', id: ids.join(','), maxResults: '50' });
+    const r = await this.get<{ items?: ApiVideo[] }>('videos', { part: 'snippet,contentDetails,status,statistics', id: ids.join(','), maxResults: '50' });
     const by = new Map((r.items ?? []).map((v) => [v.id, v]));
     return ids.map((i) => by.get(i)).filter((v): v is ApiVideo => !!v);
+  }
+
+  private async remembered(q: string): Promise<SavedSearch | null> {
+    const saved = this.memory.get(q) ?? await this.store.getSearch(q).catch(() => null);
+    if (!saved || this.now() - saved.at >= REMEMBER_MS) return null;
+    this.memory.set(q, saved);
+    return saved;
   }
 
   /** `auto` = the app is guessing for itself, so it stops while the host still has searches left. */
   async search(query: string, auto = false): Promise<Video[]> {
     const q = plain(query).slice(0, 150);
     if (!q) return [];
-    const saved = this.memory.get(q) ?? await this.store.getSearch(q).catch(() => null);
-    if (saved && this.now() - saved.at < REMEMBER_MS) { this.memory.set(q, saved); return saved.results; }
+    const saved = await this.remembered(q);
+    if (saved) return saved.results;
     if (auto && this.searchesToday >= SEARCH_LIMIT - HOST_RESERVE) throw new RuleError('Leaving the last YouTube searches for the host.');
     const day = pacificDay(this.now());
     this.usage = { day, searches: (this.usage.day === day ? this.usage.searches : 0) + 1 };
@@ -165,12 +165,34 @@ export class YouTube {
     return { id, title: b.title ?? 'YouTube video', channel: b.author_name ?? '', seconds: null, thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` };
   }
 
+  /** Versions of a song from the library, checked to be playable here. Costs no searches. */
+  private async fromLibrary(song: Song): Promise<Video[]> {
+    const hits = await this.library.find(song);
+    if (!hits.length) return [];
+    try { return (await this.details(hits.map((h) => h.id))).filter(playable).map(toVideo); }
+    catch { return hits; } // YouTube is unwell: these channels' videos nearly always play
+  }
+
   /** The best karaoke version of a song, or null when nothing looks right. */
   async best(song: Song, blocked: string[], auto = true): Promise<Video | null> {
-    const results = await this.search(karaokeQuery(song), auto);
-    const ranked = results.filter((v) => !blocked.includes(v.id))
-      .map((v, i) => ({ v, s: karaokeScore(song, v) - i })).sort((a, b) => b.s - a.s);
-    return ranked[0] && ranked[0].s > 0 ? ranked[0].v : null;
+    const pick = (list: Video[]) => {
+      const top = rank(song, list.filter((v, i) => !blocked.includes(v.id) && list.findIndex((x) => x.id === v.id) === i)).find((v) => !v.verdict.reject);
+      return top ?? null;
+    };
+    const bare = (v: (Video & { verdict: Verdict }) | null) => { if (!v) return null; const { verdict: _, ...rest } = v; return rest; };
+    const own = await this.fromLibrary(song);
+    const first = pick(own);
+    if (first && !first.verdict.doubts.length) return bare(first);
+    let found: Video[];
+    try { found = await this.search(karaokeQuery(song), auto); }
+    catch (e) { if (first) return bare(first); throw e; }
+    return bare(pick([...own, ...found]));
+  }
+
+  /** What to show the host first, without spending a search. */
+  async suggest(song: Song): Promise<Video[]> {
+    const saved = await this.remembered(plain(karaokeQuery(song)).slice(0, 150));
+    return [...await this.fromLibrary(song), ...saved?.results ?? []];
   }
 }
 export const karaokeQuery = (s: Song) => `${s.title} ${s.artist} karaoke`.replace(/\s+/g, ' ').trim();
