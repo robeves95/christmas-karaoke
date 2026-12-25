@@ -104,8 +104,6 @@ button { cursor: pointer; touch-action: manipulation; }
 .p-q em { font-style: normal; color: var(--muted); font-size: 14px; font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-q.me b { background: var(--pink); color: var(--ink); }
 .p-q.on b { background: var(--gold); }
-.p-links { display: flex; gap: 24px; justify-content: center; }
-.p-links a { color: #fff; font: 700 13px var(--mono); text-transform: uppercase; padding: 8px; }
 .p-toast { position: fixed; z-index: 60; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--gold); border: 3px solid var(--gold); padding: 12px 18px; font-weight: 800; width: max-content; max-width: 92vw; animation: p-pop .3s both; animation-name: p-toast; }
 @keyframes p-toast { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
