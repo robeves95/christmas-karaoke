@@ -120,8 +120,6 @@ function Home({ state, name, onRename }: { state: PublicState; name: string; onR
 
       <Queue state={state} mine={mine} />
 
-      <nav className="p-links"><a href="/display">TV</a><a href="/admin">Host</a></nav>
-
       {picked && (
         <Confirm song={picked} name={name} onClose={() => setPicked(null)} onDone={(id) => {
           const next = [...mine, id].slice(-30);
